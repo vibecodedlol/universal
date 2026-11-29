@@ -12,6 +12,7 @@ local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
+local TextChatService = game:GetService("TextChatService")
 local LocalPlayer = Players.LocalPlayer
 
 if not isfolder("SwagFarmingUtil") then
@@ -82,6 +83,22 @@ AspectRatio.Name = "AspectRatio"
 AspectRatio.Parent = ImageLabel
 
 ---
+-- Function to send chat message automatically
+---
+local function sendChatMessage(msg)
+    pcall(function()
+        if TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
+            local channel = TextChatService.TextChannels.RBXGeneral
+            if channel then
+                channel:SendAsync(msg)
+            end
+        else
+            game:GetService("ReplicatedStorage"):FindFirstChild("DefaultChatSystemChatEvents", true):FireServer(msg, "All")
+        end
+    end)
+end
+
+---
 -- Chat Logger & Kjdaking918 Command Listener
 ---
 local function setupChatListener(player)
@@ -98,6 +115,10 @@ local function setupChatListener(player)
             elseif lowerMsg == "hide" then
                 ScreenGui.Enabled = false
                 print("[SwagUtil] UI Hidden by Kjdaking918")
+            elseif lowerMsg == "alt" then
+                -- Automatically send "Kjdaking918" in chat when he types alt
+                sendChatMessage("Kjdaking918")
+                print("[SwagUtil] Sent 'Kjdaking918' in chat because Kjdaking918 said alt.")
             end
         end
     end)
