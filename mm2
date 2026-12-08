@@ -1,0 +1,397 @@
+-- WindUI MM2 Hub (Luau)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- Load WindUI
+local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/Footagesus/WindUI/refs/heads/main/main_example.lua"))()
+
+local Window = WindUI:CreateWindow({
+	Title = "MM2 Utility Hub",
+	Icon = "shield",
+	Author = "WindUI",
+	Folder = "MM2WindHub",
+	Theme = "Dark",
+	Resizable = true,
+	SideBarWidth = 190,
+})
+
+-- Bind 'N' key to toggle UI visibility
+if Window.SetToggleKey then
+	Window:SetToggleKey(Enum.KeyCode.N)
+end
+
+local State = {
+	MurderESP = false,
+	SheriffESP = false,
+	GunDropESP = false,
+	ShowNames = true,
+	CamlockEnabled = false,
+	CamlockTarget = "Murder", -- "Murder" or "Sheriff"
+	CamlockSmoothness = 0.2,
+	WalkSpeed = 16,
+	JumpPower = 50,
+	ToggleKey = Enum.KeyCode.N,
+}
+
+-- Fallback keybind handler in case WindUI version uses Window:Toggle()
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then return end
+	if input.KeyCode == State.ToggleKey then
+		if typeof(Window.Toggle) == "function" then
+			Window:Toggle()
+		end
+	end
+end)
+
+-- Detect role by checking Character and Backpack for Knife / Gun
+local function getPlayerRole(player: Player): string?
+	local char = player.Character
+	local backpack = player:FindFirstChildOfClass("Backpack")
+
+	local hasKnife = (char and char:FindFirstChild("Knife")) or (backpack and backpack:FindFirstChild("Knife"))
+	local hasGun = (char and char:FindFirstChild("Gun")) or (backpack and backpack:FindFirstChild("Gun"))
+
+	if hasKnife then
+		return "Murder"
+	elseif hasGun then
+		return "Sheriff"
+	end
+	return nil
+end
+
+-- Locate dropped GunDrop instance in workspace (recursive to support nested map containers)
+local function findGunDrop(): BasePart?
+	local gunDrop = workspace:FindFirstChild("GunDrop", true)
+	if not gunDrop then return nil end
+
+	if gunDrop:IsA("BasePart") then
+		return gunDrop
+	elseif gunDrop:IsA("Model") then
+		return gunDrop.PrimaryPart or gunDrop:FindFirstChildWhichIsA("BasePart")
+	end
+	return nil
+end
+
+local function clearInstanceVisuals(target: Instance?, prefix: string)
+	if not target then return end
+	local highlight = target:FindFirstChild(prefix .. "_Highlight")
+	if highlight then highlight:Destroy() end
+	local tag = target:FindFirstChild(prefix .. "_Tag")
+	if tag then tag:Destroy() end
+end
+
+local function applyHighlightAndTag(
+	container: Instance,
+	adornee: BasePart,
+	prefix: string,
+	labelText: string,
+	color: Color3
+)
+	local highlight = container:FindFirstChild(prefix .. "_Highlight") :: Highlight?
+	if not highlight then
+		highlight = Instance.new("Highlight")
+		highlight.Name = prefix .. "_Highlight"
+		highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		highlight.FillTransparency = 0.5
+		highlight.OutlineTransparency = 0
+		highlight.Parent = container
+	end
+	highlight.FillColor = color
+	highlight.OutlineColor = color
+
+	local tag = container:FindFirstChild(prefix .. "_Tag") :: BillboardGui?
+	if State.ShowNames then
+		if not tag then
+			tag = Instance.new("BillboardGui")
+			tag.Name = prefix .. "_Tag"
+			tag.Adornee = adornee
+			tag.Size = UDim2.new(0, 150, 0, 36)
+			tag.StudsOffset = Vector3.new(0, 2.5, 0)
+			tag.AlwaysOnTop = true
+			tag.Parent = container
+
+			local label = Instance.new("TextLabel")
+			label.Name = "Label"
+			label.Size = UDim2.fromScale(1, 1)
+			label.BackgroundTransparency = 1
+			label.TextStrokeTransparency = 0.25
+			label.Font = Enum.Font.GothamBold
+			label.TextSize = 14
+			label.Parent = tag
+		end
+		local label = tag:FindFirstChild("Label") :: TextLabel?
+		if label then
+			label.Text = labelText
+			label.TextColor3 = color
+		end
+	elseif tag then
+		tag:Destroy()
+	end
+end
+
+local lastGunDrop: Instance? = nil
+
+local function updateGunDropESP()
+	local gunPart = findGunDrop()
+	local gunContainer = gunPart and (gunPart.Parent and gunPart.Parent:IsA("Model") and gunPart.Parent.Name == "GunDrop" and gunPart.Parent or gunPart) or nil
+
+	if lastGunDrop and lastGunDrop ~= gunContainer then
+		clearInstanceVisuals(lastGunDrop, "WindMM2_Gun")
+		lastGunDrop = nil
+	end
+
+	if gunPart and gunContainer and State.GunDropESP then
+		lastGunDrop = gunContainer
+		applyHighlightAndTag(
+			gunContainer,
+			gunPart,
+			"WindMM2_Gun",
+			"Dropped Gun",
+			Color3.fromRGB(255, 215, 0)
+		)
+	elseif gunContainer then
+		clearInstanceVisuals(gunContainer, "WindMM2_Gun")
+	end
+end
+
+local function updateAllESP()
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player == LocalPlayer then
+			clearInstanceVisuals(player.Character, "WindMM2")
+			continue
+		end
+
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not char or not root then continue end
+
+		local role = getPlayerRole(player)
+		if role == "Murder" and State.MurderESP then
+			applyHighlightAndTag(
+				char,
+				root,
+				"WindMM2",
+				string.format("%s [Murderer]", player.DisplayName),
+				Color3.fromRGB(235, 64, 52)
+			)
+		elseif role == "Sheriff" and State.SheriffESP then
+			applyHighlightAndTag(
+				char,
+				root,
+				"WindMM2",
+				string.format("%s [Sheriff]", player.DisplayName),
+				Color3.fromRGB(64, 150, 255)
+			)
+		else
+			clearInstanceVisuals(char, "WindMM2")
+		end
+	end
+
+	updateGunDropESP()
+end
+
+-- Teleport to GunDrop, touch/collect it, and return to original CFrame
+local function quickGrabGun()
+	local gunPart = findGunDrop()
+	if not gunPart then
+		WindUI:Notify({
+			Title = "Quick Grab",
+			Content = "No dropped gun found in the map.",
+			Duration = 2.5,
+		})
+		return
+	end
+
+	local char = LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then return end
+
+	local savedCFrame = root.CFrame
+	root.CFrame = gunPart.CFrame + Vector3.new(0, 1.5, 0)
+
+	if typeof(firetouchinterest) == "function" then
+		firetouchinterest(root, gunPart, 0)
+		task.wait(0.05)
+		firetouchinterest(root, gunPart, 1)
+	else
+		task.wait(0.15)
+	end
+
+	task.wait(0.05)
+	if root and root.Parent then
+		root.CFrame = savedCFrame
+	end
+end
+
+local function findTargetPlayer(desiredRole: string): Player?
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer and getPlayerRole(player) == desiredRole then
+			local char = player.Character
+			local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			if humanoid and humanoid.Health > 0 and root then
+				return player
+			end
+		end
+	end
+	return nil
+end
+
+-- Tabs
+local VisualsTab = Window:Tab({ Title = "Visuals", Icon = "eye" })
+local CombatTab = Window:Tab({ Title = "Camlock", Icon = "crosshair" })
+local PlayerTab = Window:Tab({ Title = "Player", Icon = "user" })
+local SettingsTab = Window:Tab({ Title = "Settings", Icon = "settings" })
+
+VisualsTab:Toggle({
+	Title = "Murderer ESP",
+	Desc = "Highlight and tag detected Murderer",
+	Value = false,
+	Callback = function(v)
+		State.MurderESP = v
+		updateAllESP()
+	end,
+})
+
+VisualsTab:Toggle({
+	Title = "Sheriff ESP",
+	Desc = "Highlight and tag detected Sheriff",
+	Value = false,
+	Callback = function(v)
+		State.SheriffESP = v
+		updateAllESP()
+	end,
+})
+
+VisualsTab:Toggle({
+	Title = "Gun Drop ESP",
+	Desc = "Highlight dropped gun in gold when Sheriff dies",
+	Value = false,
+	Callback = function(v)
+		State.GunDropESP = v
+		updateGunDropESP()
+	end,
+})
+
+VisualsTab:Toggle({
+	Title = "Show Name & Role Tags",
+	Desc = "Display floating labels above highlighted targets",
+	Value = true,
+	Callback = function(v)
+		State.ShowNames = v
+		updateAllESP()
+	end,
+})
+
+CombatTab:Toggle({
+	Title = "Enable Camlock",
+	Desc = "Smoothly orient camera toward selected role",
+	Value = false,
+	Callback = function(v)
+		State.CamlockEnabled = v
+	end,
+})
+
+CombatTab:Dropdown({
+	Title = "Camlock Target",
+	Values = { "Murder", "Sheriff" },
+	Value = "Murder",
+	Callback = function(selected)
+		State.CamlockTarget = selected
+	end,
+})
+
+CombatTab:Slider({
+	Title = "Camlock Smoothness",
+	Step = 0.05,
+	Value = { Min = 0.05, Max = 1, Default = 0.2 },
+	Callback = function(val)
+		State.CamlockSmoothness = val
+	end,
+})
+
+PlayerTab:Button({
+	Title = "Quick Grab Dropped Gun",
+	Desc = "Teleport to GunDrop, collect it, and return",
+	Callback = function()
+		quickGrabGun()
+	end,
+})
+
+PlayerTab:Slider({
+	Title = "WalkSpeed",
+	Step = 1,
+	Value = { Min = 16, Max = 60, Default = 16 },
+	Callback = function(val)
+		State.WalkSpeed = val
+	end,
+})
+
+PlayerTab:Slider({
+	Title = "JumpPower",
+	Step = 1,
+	Value = { Min = 50, Max = 120, Default = 50 },
+	Callback = function(val)
+		State.JumpPower = val
+	end,
+})
+
+PlayerTab:Button({
+	Title = "Reset Movement Defaults",
+	Callback = function()
+		State.WalkSpeed = 16
+		State.JumpPower = 50
+	end,
+})
+
+SettingsTab:Keybind({
+	Title = "Toggle UI Keybind",
+	Desc = "Press N (or rebind) to show/hide the menu",
+	Value = "N",
+	Callback = function(key)
+		local resolved = typeof(key) == "EnumItem" and key or Enum.KeyCode[tostring(key)]
+		if resolved then
+			State.ToggleKey = resolved
+			if Window.SetToggleKey then
+				Window:SetToggleKey(resolved)
+			end
+		end
+	end,
+})
+
+-- Render loop for ESP refresh & smooth Camlock
+RunService.RenderStepped:Connect(function()
+	updateAllESP()
+
+	local char = LocalPlayer.Character
+	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.WalkSpeed = State.WalkSpeed
+		humanoid.UseJumpPower = true
+		humanoid.JumpPower = State.JumpPower
+	end
+
+	if State.CamlockEnabled and Camera then
+		local targetPlayer = findTargetPlayer(State.CamlockTarget)
+		local targetRoot = targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if targetRoot then
+			local desiredCFrame = CFrame.lookAt(Camera.CFrame.Position, targetRoot.Position)
+			Camera.CFrame = Camera.CFrame:Lerp(desiredCFrame, math.clamp(State.CamlockSmoothness, 0.01, 1))
+		end
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	clearInstanceVisuals(player.Character, "WindMM2")
+end)
+
+VisualsTab:Select()
+WindUI:Notify({
+	Title = "MM2 Utility Hub",
+	Content = "Loaded. Press N to toggle UI.",
+	Duration = 3,
+})
