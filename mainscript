@@ -26,12 +26,17 @@ end
 local BloxFruitsFarmUrl = "https://raw.githubusercontent.com/vibecodedlol/universal/refs/heads/main/bloxfruits"
 local BloxFruitsPvpUrl  = "https://raw.githubusercontent.com/ice779543-cpu/pvp/refs/heads/main/script.txt"
 local DragonSoulUrl     = "https://raw.githubusercontent.com/vibecodedlol/universal/refs/heads/main/dragon%20soul"
+local MM2Url            = "https://raw.githubusercontent.com/vibecodedlol/universal/refs/heads/main/mm2"
 local UniversalUrl      = "https://raw.githubusercontent.com/vibecodedlol/universal/refs/heads/main/universal"
 
 local BloxFruitsPlaces = {
 	[2753915549] = true, -- First Sea
 	[4442272183] = true, -- Second Sea
 	[7449423635] = true, -- Third Sea
+}
+
+local MM2Places = {
+	[142823291] = true, -- Murder Mystery 2
 }
 
 local function notify(title, text, duration)
@@ -68,6 +73,16 @@ local function isBloxFruits(placeId)
 		return MarketplaceService:GetProductInfo(placeId)
 	end)
 	return ok and info and type(info.Name) == "string" and string.find(string.lower(info.Name), "blox fruit", 1, true) ~= nil
+end
+
+local function isMM2(placeId)
+	if MM2Places[placeId] or game.GameId == 66654135 then
+		return true
+	end
+	local ok, info = pcall(function()
+		return MarketplaceService:GetProductInfo(placeId)
+	end)
+	return ok and info and type(info.Name) == "string" and string.find(string.lower(info.Name), "murder mystery 2", 1, true) ~= nil
 end
 
 local function loadRemoteScript(url, label)
@@ -199,6 +214,8 @@ if isBloxFruits(currentPlaceId) then
 	end
 elseif currentPlaceId == 14230662527 then
 	loadRemoteScript(DragonSoulUrl, "Dragon Soul")
+elseif isMM2(currentPlaceId) then
+	loadRemoteScript(MM2Url, "Murder Mystery 2")
 else
 	loadRemoteScript(UniversalUrl, "Universal")
 end
